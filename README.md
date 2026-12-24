@@ -18,9 +18,9 @@ The repository and Render Blueprint default to `HISTORICAL` mode. Check the dash
 - Ingests deterministic historical and synthetic fixture datasets, with optional live scraper adapters.
 - Normalizes comparable fares as base fare + UDF + ASF + GST + mandatory YQ, excluding convenience fees and optional extras.
 - Screens commercial duplicates and fare anomalies while retaining valid market surges.
-- Calculates separate Jevons route indices for T+1, T+7, T+15, T+30, and T+45, then aggregates route indices using configured traffic reference weights.
+- Calculates separate Jevons route indices for T+1, T+7, T+15, T+30, and T+45. National weighted aggregation is unavailable until an auditable official DGCA route-weight source and approved weights are configured; no equal-weight fallback is used.
 - Computes an empirical eight-factor data-quality score and maintains SHA-256 provenance trails.
-- Compares synthetic demo indices with a version-controlled synthetic reference series. These validation metrics are illustrative and are not official DGCA/MoSPI accuracy claims.
+- Compares synthetic demo indices with a version-controlled synthetic reference series. Route-level demo metrics are illustrative and are not official DGCA/MoSPI accuracy claims.
 
 ## Dashboard Sections
 
@@ -30,7 +30,7 @@ The repository and Render Blueprint default to `HISTORICAL` mode. Check the dash
 - **Analytics:** Jevons and Young/Modified Laspeyres comparisons.
 - **Quality:** quality history and horizon-specific data-quality events.
 - **Cleaning:** normalized observation inspection by horizon.
-- **Validation:** benchmark metrics and matching coverage.
+- **Validation:** synthetic route-level benchmark metrics, matching coverage, methodology, and provenance disclosure.
 - **Provenance:** observation lineage and payload hashes.
 - **System Status:** API, database, Redis, and data-mode health.
 
@@ -103,6 +103,12 @@ Backend settings are read from environment variables and `.env` in the backend p
 
 For Vercel, set `NEXT_PUBLIC_API_URL` to the backend API root, for example `https://sih-backend-kvyb.onrender.com/api/v1`.
 
+## Prototype Reference Validation
+
+The bundled validation fixtures support a route-level synthetic benchmark: 31 synthetic DEL-BOM fare observations and 30 daily `MOCK_BASELINE` reference points for JEVONS at T+1. A backtest must specify `route_id=DEL-BOM`; without it, the backend looks for national aggregate rows, which are intentionally unavailable without verified official route weights. The page reports metrics only from an actual persisted `VALIDATED` backtest run and labels them **DEMO SYNTHETIC / ROUTE-LEVEL**.
+
+This benchmark is a single-route prototype exercise, not official external validation, national aggregation, or evidence of production airfare accuracy. Its mock reference values are not DGCA/MoSPI/NSO data. It remains separate from the historical production dashboard mode.
+
 ## Tests
 
 Run the backend tests from the repository root:
@@ -144,7 +150,7 @@ render.yaml    Render Blueprint
 ## Limitations
 
 - Fixture data is deterministic demo data, not a verified official airfare microdata series.
-- The bundled route weights are traffic-based engineering references, not household expenditure weights.
+- National weighted aggregation is intentionally unavailable until auditable official DGCA route weights are supplied; route values are not assigned fabricated or equal national shares.
 - Synthetic benchmark scores demonstrate the validation pipeline only; they do not establish production accuracy.
 - Live scraping depends on source availability, rate limits, and adapter configuration.
 

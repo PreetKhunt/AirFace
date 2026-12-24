@@ -17,6 +17,8 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.services.demo_reference import (
     load_demo_reference_baseline,
+    REFERENCE_ROUTE_ID,
+    REFERENCE_SAMPLE_COUNT,
     REFERENCE_SOURCE,
 )
 
@@ -58,6 +60,12 @@ class SeedSnapshot:
         return any(
             run.get("reference_source") == REFERENCE_SOURCE
             and run.get("status") == "VALIDATED"
+            and run.get("data_mode") == "SYNTHETIC"
+            and run.get("route_id") == REFERENCE_ROUTE_ID
+            and run.get("booking_horizon") == "T+1"
+            and run.get("methodology") == "JEVONS"
+            and run.get("sample_count") == REFERENCE_SAMPLE_COUNT
+            and run.get("match_count") == REFERENCE_SAMPLE_COUNT
             for run in self.backtest_results
         )
 
@@ -66,10 +74,7 @@ class SeedSnapshot:
         return (
             self.historical_indexes_complete
             and self.quality_log_count > 0
-            and (
-                not self.official_weights_available
-                or self.synthetic_validation_complete
-            )
+            and self.synthetic_validation_complete
         )
 
     @property
@@ -317,8 +322,8 @@ class ProductionDemoSeeder:
     def _print_validation_status(self, snapshot: SeedSnapshot) -> None:
         if not snapshot.official_weights_available:
             print(
-                "Validation status: SKIPPED_UNVERIFIED_ROUTE_WEIGHTS; "
-                "national weighted aggregation and its benchmark are unavailable."
+                "National weighted aggregation remains unavailable without verified official "
+                "route weights; the DEMO SYNTHETIC / ROUTE-LEVEL benchmark uses no national weights."
             )
 
     @staticmethod
@@ -409,18 +414,21 @@ class ProductionDemoSeeder:
         validation_rows = len(ValidationFixtureAdapter().collect())
         reference_rows = len(load_demo_reference_baseline())
         counts = [
-            ("raw observations", forecast["raw"], 0),
-            ("parsed observations", forecast["parsed"], 0),
-            ("provenance records", forecast["provenance"], 0),
-            ("normalized observations", forecast["normalized"], 0),
-            ("data-quality logs", forecast["dq_logs"], 0),
+            ("historical raw observations", forecast["raw"], 0),
+            ("historical parsed observations", forecast["parsed"], 0),
+            ("historical provenance records", forecast["provenance"], 0),
+            ("historical normalized observations", forecast["normalized"], 0),
+            ("historical data-quality logs", forecast["dq_logs"], 0),
             ("route rows (zero unverified weights)", forecast["routes"], 0),
             ("source-health rows", forecast["source_health"], 0),
-            ("elementary index rows", forecast["elementary_indices"], 0),
+            ("historical elementary index rows", forecast["elementary_indices"], 0),
             ("national weighted index rows", forecast["national_indices"], 0),
-            ("synthetic validation fixture rows", 0, validation_rows),
-            ("reference baseline rows", 0, reference_rows),
-            ("synthetic benchmark runs", 0, 1),
+            ("synthetic validation raw observations", validation_rows, 0),
+            ("synthetic validation parsed observations", validation_rows, 0),
+            ("synthetic validation provenance records", validation_rows, 0),
+            ("synthetic validation normalized observations", validation_rows, 0),
+            ("synthetic T+1 elementary route-index rows", reference_rows, 0),
+            ("synthetic route-level benchmark runs", 1, 0),
         ]
         print("Exact planned create/skip counts (empty production app database):")
         for label, created, skipped in counts:
@@ -431,14 +439,15 @@ class ProductionDemoSeeder:
             f"invalid rows={forecast['invalid_rejected']}."
         )
         print(
+            f"Reference baseline: {reference_rows} date/value pairs used by the backtest; "
+            "reference values are not persisted as observation records."
+        )
+        print(
             "Expected after counts (isolated replay): "
             f"{forecast}"
         )
         if not snapshot.official_weights_available:
-            print(
-                "National weighted aggregation remains unavailable; "
-                "the validation fixture, baseline, and benchmark are policy-skipped."
-            )
+            print("National weighted index rows remain unavailable; no fallback weights are used.")
 
     def _run_synthetic_validation(self) -> None:
         self._post_step("Synthetic validation fixture ingestion", "/ingestion/fixtures/synthetic-validation")
@@ -468,6 +477,7 @@ class ProductionDemoSeeder:
                 "reference_source": REFERENCE_SOURCE,
                 "methodology": "JEVONS",
                 "booking_horizon": "T+1",
+                "route_id": REFERENCE_ROUTE_ID,
                 "data_mode": "SYNTHETIC",
             },
         )
@@ -491,26 +501,29 @@ class ProductionDemoSeeder:
             else:
                 print(
                     "Planned: historical RAW -> PARSED -> PROVENANCE -> NORMALIZED -> DQ -> "
-                    "INDEX pipeline; validation is skipped without verified route weights."
+                    "INDEX pipeline plus DEMO SYNTHETIC / ROUTE-LEVEL validation; "
+                    "national weighted aggregation remains unavailable without official weights."
                 )
             return
 
         if before.complete:
             print("Seed status: already complete; all writes skipped.")
-            print("Skipped: historical pipeline, synthetic benchmark, DQ recalculation.")
+            print("Skipped: historical pipeline, route-level synthetic benchmark, DQ recalculation.")
             print(f"After counts: {before.report_counts()}")
             return
 
-        if before.official_weights_available and not self.reference_values:
+        if not before.synthetic_validation_complete and not self.reference_values:
             raise SeedSafetyError(
-                "Official weights are enabled but no deterministic reference baseline was loaded."
+                "The route-level demo benchmark is incomplete but no deterministic reference baseline was loaded."
             )
 
         planned = []
         if not before.historical_indexes_complete:
             planned.append("historical RAW -> PARSED -> NORMALIZED -> INDEX pipeline")
-        if before.official_weights_available and not before.synthetic_validation_complete:
-            planned.append("synthetic validation and provenance pipeline")
+        if not before.synthetic_validation_complete:
+            planned.append(
+                "DEMO SYNTHETIC / ROUTE-LEVEL validation and provenance pipeline"
+            )
         if before.quality_log_count == 0:
             planned.append("create a DQ log only if the pipelines did not create one")
 
@@ -518,7 +531,7 @@ class ProductionDemoSeeder:
             self._post_step("Historical pipeline", "/pipeline/run")
 
         current = self.snapshot()
-        if current.official_weights_available and not current.synthetic_validation_complete:
+        if not current.synthetic_validation_complete:
             self._run_synthetic_validation()
 
         current = self.snapshot()

@@ -39,4 +39,12 @@ $$\text{DA} = \frac{1}{N-1} \sum_{t=2}^N \mathbf{1}_{\{\text{sgn}(S_t - S_{t-1})
    - Official Reference Data (if provided by authorities)
    - Version-controlled Prototype Historical Reference
    - Synthetic Simulation Baselines
-3. **Sample Size Awareness:** Pearson correlation and Directional Accuracy are computed only when sufficient consecutive temporal observations exist ($N \ge 2$). Single-point benchmarks display `NOT AVAILABLE — INSUFFICIENT SAMPLE SIZE`.
+3. **Sample Size Awareness:** The backend withholds all statistical metrics unless at least three reference/index pairs match ($N \ge 3$). Directional Accuracy additionally requires consecutive matched dates. Insufficient runs retain coverage counts but do not report metrics.
+
+## 4. Bundled Route-Level Synthetic Benchmark
+
+The version-controlled demo inputs consist of 31 synthetic fare observations for the single `DEL-BOM` route and 30 daily `MOCK_BASELINE` values from 2026-01-15 through 2026-02-13. They define a JEVONS, T+1 route-level benchmark. The backtest must use the elementary route index (`route_id=DEL-BOM`); omitting the route ID selects national aggregates instead.
+
+This benchmark does not require national route weights because it evaluates only one route's elementary index. It does not create, estimate, or imply a national weighted index. The inputs and any resulting MAPE, RMSE, Pearson correlation, bias, or directional accuracy are synthetic and illustrative—not DGCA/MoSPI/NSO data, official validation, or production accuracy. The reference values remain server-side; the dashboard chart, when available, shows persisted route-index values only.
+
+No run is shown as `NOT RUN / REFERENCE UNAVAILABLE`. Metrics appear only from a persisted run whose backend status is `VALIDATED`; no values are calculated or inferred in the frontend.

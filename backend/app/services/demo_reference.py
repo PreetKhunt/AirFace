@@ -10,6 +10,8 @@ REFERENCE_FIXTURE_PATH = PROJECT_ROOT / "data" / "fixtures" / "reference" / "dem
 REFERENCE_SOURCE = "DEMO SYNTHETIC BENCHMARK"
 REFERENCE_FIXTURE_ID = "MOCK_BASELINE"
 REFERENCE_TYPE = "DEMO_SYNTHETIC"
+REFERENCE_ROUTE_ID = "DEL-BOM"
+REFERENCE_SAMPLE_COUNT = 30
 
 
 def load_demo_reference_baseline() -> dict[date, float]:
@@ -29,6 +31,8 @@ def load_demo_reference_baseline() -> dict[date, float]:
                 raise ValueError(f"Demo reference value must be positive: {observation_date}")
             values[observation_date] = value
 
-    if len(values) < 30:
-        raise ValueError("Demo reference fixture must contain at least 30 observations")
+    if len(values) != REFERENCE_SAMPLE_COUNT:
+        raise ValueError(
+            f"Demo reference fixture must contain exactly {REFERENCE_SAMPLE_COUNT} observations"
+        )
     return values

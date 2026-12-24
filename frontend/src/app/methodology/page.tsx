@@ -7,8 +7,8 @@ const steps = [
   ['FARE NORMALIZATION', 'Comparable fare = Base Fare + UDF + ASF + GST + YQ. Convenience fees and optional extras are excluded; a total-minus-convenience-fee fallback is used when the component breakdown is incomplete.'],
   ['QUALITY CONTROL', 'The prototype checks component consistency, screens commercial duplicates and classifies price anomalies. Invalid component totals and technical outliers are excluded from index eligibility.'],
   ['JEVONS ROUTE INDEX', 'For each route and booking horizon, matched flight price relatives are combined as a geometric mean against the persisted base period. When flight numbers differ, matching falls back to the same route, airline, cabin and fare family.'],
-  ['NATIONAL AGGREGATION', 'Route indices are combined with passenger-volume reference weights using a weighted arithmetic (Young / Modified Laspeyres) or geometric (Jevons) mean.'],
-  ['VALIDATION', 'Calculated values are date-aligned with a configured reference series. Metrics require matched observations; they are not evidence of official benchmark accuracy.'],
+  ['NATIONAL AGGREGATION', 'When an auditable official DGCA route-weight set is configured, route indices can be combined using a weighted arithmetic (Young / Modified Laspeyres) or geometric (Jevons) mean. No verified weight set is currently configured, so national weighted indices are unavailable; no equal-weight fallback is used.'],
+  ['VALIDATION', 'The bundled DEMO SYNTHETIC / ROUTE-LEVEL benchmark uses 31 DEL-BOM fare observations and 30 JEVONS T+1 reference dates. A complete seeded run requires all 30 dates to match. These mock-data metrics are not official benchmark accuracy or national validation.'],
   ['PROVENANCE', 'Every parsed observation retains a trace to its raw payload and SHA-256 checksum.'],
 ] as const;
 
@@ -94,11 +94,13 @@ export default function MethodologyPage() {
           <div className="glass-surface rounded-2xl p-6">
             <div className="flex items-center gap-3 text-electric-cyan"><ShieldCheck className="h-5 w-5" /><h2 className="font-bold">Weights, validation &amp; auditability</h2></div>
             <p className="mt-4 text-xs leading-relaxed text-muted-silver">
-              The framework specifies DGCA passenger-volume reference weights. Values bundled with this synthetic demo are not official
-              DGCA weights. Validation compares matched dates and reports MAPE, RMSE, bias, correlation and directional accuracy when
-              available; the prototype can emit descriptive metrics from three matched pairs, while the research validation guardrail
-              calls for at least 15 pairs before making a confidence claim. Provenance preserves LIVE, HISTORICAL or SYNTHETIC mode and
-              traces records back to their raw payload hash.
+              The framework specifies DGCA passenger-volume reference weights. Values bundled with this synthetic demo are not official DGCA weights,
+              and no auditable official route-weight file is configured. National weighted aggregation is therefore unavailable; no equal-weight
+              national result is substituted. Independently, the demo can compare a single DEL-BOM T+1 elementary route index with its 30-point
+              MOCK_BASELINE series. This DEMO SYNTHETIC / ROUTE-LEVEL benchmark requires 30 matched dates for the seed pipeline to be complete;
+              it does not validate national aggregation or represent official airfare accuracy. The metrics engine can calculate descriptive
+              statistics from three matched pairs, while the research validation guardrail calls for at least 15 pairs before making a confidence
+              claim. Provenance preserves LIVE, HISTORICAL or SYNTHETIC mode and traces records back to their raw payload hash.
             </p>
           </div>
           <div className="glass-surface rounded-2xl p-6">
