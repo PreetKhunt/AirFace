@@ -153,7 +153,8 @@ class BacktestEngine:
         )
 
     def _save_empty_run(self, *args):
-        return self._save_run(*args, None, None, None, None, None)
+        *run_args, status = args
+        return self._save_run(*run_args, None, None, None, None, None, status=status)
 
     def _save_run(self, start_date, end_date, methodology, reference_source, booking_horizon, route_id, data_mode,
                   sample_count, match_count, coverage_pct, mape, rmse, pearson_r, mean_bias_pct, directional_accuracy, status="VALIDATED"):

@@ -10,7 +10,15 @@ from app.services.index_engine import IndexEngine
 from app.core.enums import DataMode
 
 @pytest.fixture
-def setup_routes(db_session):
+def setup_routes(db_session, monkeypatch):
+    monkeypatch.setattr(
+        "app.services.route_weight_policy.OFFICIAL_DGCA_WEIGHT_SOURCE",
+        "test-only fixture source",
+    )
+    monkeypatch.setattr(
+        "app.services.route_weight_policy.OFFICIAL_DGCA_ROUTE_WEIGHTS",
+        {"DEL-BOM": Decimal("0.4"), "BOM-BLR": Decimal("0.6")},
+    )
     r1 = Route(
         route_id="DEL-BOM", origin_iata="DEL", destination_iata="BOM",
         corridor_region="METRO", dgca_volume_weight=Decimal("0.4"), is_active=True
@@ -60,6 +68,73 @@ def test_identical_fares_yields_index_100(db_session, setup_routes):
     
     assert len(results) == 1
     assert results[0].index_value == Decimal("100.0000")
+
+
+def test_elementary_recalculation_updates_existing_row_without_deleting_it(
+    db_session, setup_routes
+):
+    d_base = date(2026, 1, 1)
+    d_calc = date(2026, 1, 2)
+    _create_obs(db_session, "DEL-BOM", "6E-100", d_base, Decimal("5000"))
+    _create_obs(db_session, "DEL-BOM", "6E-100", d_calc, Decimal("5500"))
+    existing = ElementaryRouteIndex(
+        calculation_date=d_calc,
+        route_id="DEL-BOM",
+        booking_horizon="T+1",
+        methodology="JEVONS",
+        data_mode=DataMode.LIVE,
+        index_value=Decimal("999"),
+        observation_count=7,
+        coverage_pct=Decimal("7"),
+        base_date=d_base,
+    )
+    db_session.add(existing)
+    db_session.commit()
+    original_id = existing.elementary_id
+
+    results = IndexEngine(db_session).calculate_elementary_route_indices(d_calc, d_base)
+
+    assert len(results) == 1
+    assert results[0].elementary_id == original_id
+    assert results[0].index_value == Decimal("110.0000")
+    assert db_session.query(ElementaryRouteIndex).count() == 1
+
+
+def test_national_recalculation_updates_existing_row_without_deleting_it(
+    db_session, setup_routes
+):
+    d_base = date(2026, 1, 1)
+    d_calc = date(2026, 1, 2)
+    _create_obs(db_session, "DEL-BOM", "6E-100", d_base, Decimal("1000"))
+    _create_obs(db_session, "DEL-BOM", "6E-100", d_calc, Decimal("1100"))
+    _create_obs(db_session, "BOM-BLR", "AI-100", d_base, Decimal("1000"))
+    _create_obs(db_session, "BOM-BLR", "AI-100", d_calc, Decimal("1200"))
+    IndexEngine(db_session).calculate_elementary_route_indices(d_calc, d_base)
+    existing = NationalAggregateIndex(
+        calculation_date=d_calc,
+        booking_horizon="T+1",
+        methodology="JEVONS",
+        data_mode=DataMode.LIVE,
+        index_value=Decimal("999"),
+        route_count=1,
+        coverage_pct=Decimal("1"),
+        dq_score=Decimal("0"),
+        base_date=d_base,
+    )
+    db_session.add(existing)
+    db_session.commit()
+    original_id = existing.aggregate_id
+
+    results = IndexEngine(db_session).calculate_national_aggregate_indices(
+        d_calc, d_base, methodology="JEVONS"
+    )
+
+    assert len(results) == 1
+    assert results[0].aggregate_id == original_id
+    assert float(results[0].index_value) == pytest.approx(
+        math.exp(0.4 * math.log(110) + 0.6 * math.log(120)), 0.001
+    )
+    assert db_session.query(NationalAggregateIndex).count() == 1
 
 def test_all_fares_double_yields_index_200(db_session, setup_routes):
     d_base = date(2026, 1, 1)

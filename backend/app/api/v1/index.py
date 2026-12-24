@@ -10,6 +10,7 @@ from app.core.enums import DataMode, BOOKING_WINDOW_TO_HORIZON
 from app.models.observation import NormalizedIndexObservation, ParsedAirfareObservation, RawAirfareObservation
 from app.models.route import Route
 from app.services.index_engine import get_active_data_mode
+from app.services.route_weight_policy import route_weight_status
 
 router = APIRouter()
 
@@ -50,6 +51,8 @@ def calculate_indices(
         methodology="YOUNG_MODIFIED_LASPEYRES",
         data_mode=mode
     )
+    active_routes = db.query(Route).filter(Route.is_active == True).all()
+    weights = route_weight_status(active_routes)
     
     return {
         "status": "success",
@@ -57,7 +60,9 @@ def calculate_indices(
         "base_date": base_date,
         "data_mode": mode,
         "elementary_indices_calculated": len(elementary),
-        "national_indices_calculated": len(national_jevons) + len(national_young)
+        "national_indices_calculated": len(national_jevons) + len(national_young),
+        "national_aggregation_status": weights["status"],
+        "national_aggregation_reason": weights["reason"],
     }
 
 @router.get("/route")
@@ -107,6 +112,9 @@ def get_national_indices(
     db: Session = Depends(get_db)
 ):
     from app.models.index import NationalAggregateIndex
+    active_routes = db.query(Route).filter(Route.is_active == True).all()
+    if not route_weight_status(active_routes)["official_weights_available"]:
+        return []
     query = db.query(NationalAggregateIndex).filter(NationalAggregateIndex.methodology == methodology)
     if calculation_date:
         query = query.filter(NationalAggregateIndex.calculation_date == calculation_date)
@@ -126,6 +134,9 @@ def get_national_indices_by_horizon(
     db: Session = Depends(get_db)
 ):
     from app.models.index import NationalAggregateIndex
+    active_routes = db.query(Route).filter(Route.is_active == True).all()
+    if not route_weight_status(active_routes)["official_weights_available"]:
+        return []
     query = db.query(NationalAggregateIndex).filter(
         NationalAggregateIndex.booking_horizon == booking_horizon,
         NationalAggregateIndex.methodology == methodology
@@ -145,6 +156,8 @@ def get_horizon_summary(db: Session = Depends(get_db)):
     from app.models.index import ElementaryRouteIndex, NationalAggregateIndex
 
     mode = get_active_data_mode(db)
+    active_routes = db.query(Route).filter(Route.is_active == True).all()
+    weights = route_weight_status(active_routes)
     summary = []
     for _, horizon in sorted(BOOKING_WINDOW_TO_HORIZON.items()):
         observations = (
@@ -169,7 +182,11 @@ def get_horizon_summary(db: Session = Depends(get_db)):
 
         observation_count = observations.scalar() or 0
         index_observation_count = elementary.count()
-        latest_national = national.order_by(NationalAggregateIndex.calculation_date.desc()).first()
+        latest_national = (
+            national.order_by(NationalAggregateIndex.calculation_date.desc()).first()
+            if weights["official_weights_available"]
+            else None
+        )
         latest_elementary = elementary.order_by(ElementaryRouteIndex.calculation_date.desc()).first()
         latest_date = latest_national.calculation_date if latest_national else (
             latest_elementary.calculation_date if latest_elementary else None
@@ -195,9 +212,12 @@ def get_horizon_summary(db: Session = Depends(get_db)):
         elif not index_observation_count:
             availability_state = "DATA_NOT_AVAILABLE"
             reason = f"No elementary index observations exist for {horizon} in the active dataset."
-        else:
+        elif weights["official_weights_available"]:
             availability_state = "DATA_NOT_AVAILABLE"
             reason = f"No national aggregate exists for {horizon} in the active dataset."
+        else:
+            availability_state = "DATA_NOT_AVAILABLE"
+            reason = str(weights["reason"])
 
         summary.append({
             "horizon": horizon,
@@ -213,14 +233,21 @@ def get_horizon_summary(db: Session = Depends(get_db)):
             "availability_state": availability_state,
             "reason": reason,
         })
-    return {"data_mode": mode.value if mode else None, "horizons": summary}
+    return {
+        "data_mode": mode.value if mode else None,
+        "national_aggregation_status": weights["status"],
+        "national_aggregation_reason": weights["reason"],
+        "horizons": summary,
+    }
 
 
 @router.get("/weights")
 def get_route_weights(db: Session = Depends(get_db)):
     routes = db.query(Route).filter(Route.is_active == True).order_by(Route.route_id.asc()).all()
     total_weight = sum(float(route.dgca_volume_weight) for route in routes)
+    weight_status = route_weight_status(routes)
     return {
+        **weight_status,
         "total_weight": total_weight,
         "routes": [
             {
@@ -229,7 +256,9 @@ def get_route_weights(db: Session = Depends(get_db)):
                 "passenger_volume": route.dgca_passenger_volume,
                 "reference_weight": str(route.dgca_volume_weight),
                 "normalized_weight_pct": (
-                    str(float(route.dgca_volume_weight) / total_weight * 100) if total_weight else None
+                    str(float(route.dgca_volume_weight) / total_weight * 100)
+                    if weight_status["official_weights_available"] and total_weight
+                    else None
                 ),
             }
             for route in routes

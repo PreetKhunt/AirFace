@@ -5,11 +5,13 @@ from datetime import date
 from app.database.session import get_db
 from app.models.observation import RawAirfareObservation
 from app.models.observation import ParsedAirfareObservation, NormalizedIndexObservation
+from app.models.route import Route
 from app.scrapers.fixture_adapter import FixtureAdapter
 from app.services.ingestion import run_ingestion
 from app.services.phase_c_pipeline import run_phase_c_normalization
 from app.services.index_engine import IndexEngine, get_active_data_mode
 from app.core.enums import DataMode
+from app.services.route_weight_policy import route_weight_status
 from pydantic import BaseModel
 from typing import Dict, Any
 
@@ -163,13 +165,18 @@ def execute_pipeline(db: Session = Depends(get_db)):
                 )
                 national_count += len(national_jevons) + len(national_young)
 
+        weight_status = route_weight_status(
+            db.query(Route).filter(Route.is_active == True).all()
+        )
         results["index"] = {
             "status": "SUCCESS",
             "base_dates": {horizon: str(base_date) for horizon, base_date in base_dates.items()},
             "dates_processed": len(target_dates),
             "horizons_processed": len(base_dates),
             "elementary_indices_generated": elementary_count,
-            "national_indices_generated": national_count
+            "national_indices_generated": national_count,
+            "national_aggregation_status": weight_status["status"],
+            "national_aggregation_reason": weight_status["reason"],
         }
 
         return PipelineRunResponse(

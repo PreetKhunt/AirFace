@@ -64,7 +64,7 @@ def _ensure_routes_exist(db: Session):
                 origin_iata=orig,
                 destination_iata=dest,
                 corridor_region=reg,
-                dgca_volume_weight=Decimal("0.111111"),
+                dgca_volume_weight=Decimal("0"),
             ))
     db.flush()
 

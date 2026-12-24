@@ -128,13 +128,15 @@ def test_pipeline_calculates_all_historical_horizons(client):
     index_result = response.json()["index"]
     assert index_result["horizons_processed"] == 5
     assert index_result["elementary_indices_generated"] == 90
-    assert index_result["national_indices_generated"] == 20
+    assert index_result["national_indices_generated"] == 0
+    assert index_result["national_aggregation_status"] == "UNAVAILABLE"
 
     summary = client.get("/api/v1/index/horizons")
     assert summary.status_code == 200
     horizons = summary.json()["horizons"]
     assert {item["horizon"] for item in horizons} == {"T+1", "T+7", "T+15", "T+30", "T+45"}
-    assert all(item["availability_state"] == "AVAILABLE" for item in horizons)
+    assert all(item["availability_state"] == "DATA_NOT_AVAILABLE" for item in horizons)
+    assert all("auditable official DGCA route-weight source" in item["reason"] for item in horizons)
 
     national = client.get(
         "/api/v1/index/national?methodology=JEVONS&data_mode=HISTORICAL"
@@ -148,4 +150,4 @@ def test_pipeline_calculates_all_historical_horizons(client):
         }
         for horizon in {"T+1", "T+7", "T+15", "T+30", "T+45"}
     }
-    assert all(len(values) > 1 for values in values_by_horizon.values())
+    assert all(not values for values in values_by_horizon.values())

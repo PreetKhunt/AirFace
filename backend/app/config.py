@@ -36,16 +36,6 @@ class Settings(BaseSettings):
             return [i.strip() for i in v.split(",")]
         return v
 
-    @field_validator("DATABASE_URL")
-    @classmethod
-    def normalize_postgres_driver(cls, v: str) -> str:
-        """Use the PostgreSQL driver installed by backend/requirements.txt."""
-        if v.startswith("postgres://"):
-            return v.replace("postgres://", "postgresql+psycopg2://", 1)
-        if v.startswith("postgresql://"):
-            return v.replace("postgresql://", "postgresql+psycopg2://", 1)
-        return v
-    
     # Operational Data Mode & Scraping Flags
     SCRAPER_ENABLED: bool = True
     DATA_MODE: DataMode = DataMode.HISTORICAL
@@ -61,10 +51,10 @@ class Settings(BaseSettings):
     def force_psycopg2_dialect(cls, v: str) -> str:
         """Coerce bare postgresql:// URLs to postgresql+psycopg2:// so SQLAlchemy
         never auto-selects the psycopg v3 dialect when only psycopg2-binary is installed."""
-        if v.startswith("postgresql://") or v.startswith("postgres://"):
-            return v.replace("postgres://", "postgresql+psycopg2://", 1).replace(
-                "postgresql://", "postgresql+psycopg2://", 1
-            )
+        if v.startswith("postgres://"):
+            return v.replace("postgres://", "postgresql+psycopg2://", 1)
+        if v.startswith("postgresql://"):
+            return v.replace("postgresql://", "postgresql+psycopg2://", 1)
         return v
 
 settings = Settings()

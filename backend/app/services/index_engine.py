@@ -11,6 +11,7 @@ from app.models.index import ElementaryRouteIndex, NationalAggregateIndex
 from app.models.observation import NormalizedIndexObservation, ParsedAirfareObservation, RawAirfareObservation
 from app.models.route import Route
 from app.core.enums import DataMode
+from app.services.route_weight_policy import official_route_weights_available
 
 
 def get_active_data_mode(db: Session) -> Optional[DataMode]:
@@ -127,14 +128,13 @@ class IndexEngine:
                 mean_log = sum(log_relatives) / valid_count
                 index_val = math.exp(mean_log) * 100.0
                 
-                # Delete existing if any (idempotency)
-                self.db.query(ElementaryRouteIndex).filter(
+                existing_index = self.db.query(ElementaryRouteIndex).filter(
                     ElementaryRouteIndex.calculation_date == calculation_date,
                     ElementaryRouteIndex.route_id == route_id,
                     ElementaryRouteIndex.booking_horizon == horizon,
                     ElementaryRouteIndex.methodology == methodology,
                     ElementaryRouteIndex.data_mode == data_mode
-                ).delete()
+                ).one_or_none()
                 
                 # Get total parsed obs for this route/horizon to compute coverage
                 total_obs = self.db.query(ParsedAirfareObservation)\
@@ -149,18 +149,28 @@ class IndexEngine:
                 
                 coverage_val = Decimal(str((valid_count / total_obs) * 100)).quantize(Decimal('0.00')) if total_obs > 0 else Decimal("0.00")
                 
-                elementary_index = ElementaryRouteIndex(
-                    calculation_date=calculation_date,
-                    route_id=route_id,
-                    booking_horizon=horizon,
-                    methodology=methodology,
-                    data_mode=data_mode,
-                    index_value=Decimal(str(index_val)).quantize(Decimal('0.0000'), rounding=ROUND_HALF_UP),
-                    observation_count=valid_count,
-                    coverage_pct=coverage_val,
-                    base_date=base_date
+                index_value = Decimal(str(index_val)).quantize(
+                    Decimal("0.0000"), rounding=ROUND_HALF_UP
                 )
-                self.db.add(elementary_index)
+                if existing_index is None:
+                    elementary_index = ElementaryRouteIndex(
+                        calculation_date=calculation_date,
+                        route_id=route_id,
+                        booking_horizon=horizon,
+                        methodology=methodology,
+                        data_mode=data_mode,
+                        index_value=index_value,
+                        observation_count=valid_count,
+                        coverage_pct=coverage_val,
+                        base_date=base_date,
+                    )
+                    self.db.add(elementary_index)
+                else:
+                    existing_index.index_value = index_value
+                    existing_index.observation_count = valid_count
+                    existing_index.coverage_pct = coverage_val
+                    existing_index.base_date = base_date
+                    elementary_index = existing_index
                 results.append(elementary_index)
 
         self.db.commit()
@@ -180,6 +190,8 @@ class IndexEngine:
         """
         # Fetch active routes and their weights
         routes = self.db.query(Route).filter(Route.is_active == True).all()
+        if not official_route_weights_available(routes):
+            return []
         if not routes:
             return []
             
@@ -231,13 +243,12 @@ class IndexEngine:
             else:
                 raise ValueError(f"Unsupported methodology: {methodology}")
             
-            # Delete existing
-            self.db.query(NationalAggregateIndex).filter(
+            existing_index = self.db.query(NationalAggregateIndex).filter(
                 NationalAggregateIndex.calculation_date == calculation_date,
                 NationalAggregateIndex.booking_horizon == horizon,
                 NationalAggregateIndex.methodology == methodology,
                 NationalAggregateIndex.data_mode == data_mode
-            ).delete()
+            ).one_or_none()
             # Get latest DQ score
             from app.models.log import DataQualityLog
             latest_dq = self.db.query(DataQualityLog).filter(
@@ -245,18 +256,32 @@ class IndexEngine:
             ).order_by(DataQualityLog.created_at.desc()).first()
             dq_val = latest_dq.dq_score if latest_dq else Decimal("0.00")
 
-            national_index = NationalAggregateIndex(
-                calculation_date=calculation_date,
-                booking_horizon=horizon,
-                methodology=methodology,
-                data_mode=data_mode,
-                index_value=Decimal(str(national_val)).quantize(Decimal('0.0000'), rounding=ROUND_HALF_UP),
-                route_count=len(indices),
-                coverage_pct=Decimal(str(observed_weight * 100)).quantize(Decimal('0.00')),
-                dq_score=dq_val,
-                base_date=base_date
+            index_value = Decimal(str(national_val)).quantize(
+                Decimal("0.0000"), rounding=ROUND_HALF_UP
             )
-            self.db.add(national_index)
+            coverage_pct = Decimal(str(observed_weight * 100)).quantize(
+                Decimal("0.00")
+            )
+            if existing_index is None:
+                national_index = NationalAggregateIndex(
+                    calculation_date=calculation_date,
+                    booking_horizon=horizon,
+                    methodology=methodology,
+                    data_mode=data_mode,
+                    index_value=index_value,
+                    route_count=len(indices),
+                    coverage_pct=coverage_pct,
+                    dq_score=dq_val,
+                    base_date=base_date,
+                )
+                self.db.add(national_index)
+            else:
+                existing_index.index_value = index_value
+                existing_index.route_count = len(indices)
+                existing_index.coverage_pct = coverage_pct
+                existing_index.dq_score = dq_val
+                existing_index.base_date = base_date
+                national_index = existing_index
             results.append(national_index)
             
         self.db.commit()

@@ -71,8 +71,10 @@ def test_normalization_api_endpoints(client):
 
     route_weights = client.get("/api/v1/index/weights").json()
     assert len(route_weights["routes"]) == 9
-    normalized_weight_total = sum(float(route["normalized_weight_pct"]) for route in route_weights["routes"])
-    assert abs(normalized_weight_total - 100) < 0.01
+    assert route_weights["status"] == "UNAVAILABLE"
+    assert route_weights["official_weights_available"] is False
+    assert route_weights["total_weight"] == 0
+    assert all(route["normalized_weight_pct"] is None for route in route_weights["routes"])
 
     calculated = client.post(
         "/api/v1/index/calculate",

@@ -20,7 +20,10 @@
 | `GET` | `/api/v1/normalized-observations/{index_obs_id}` | Detailed normalized observation by UUID |
 | `GET` | `/api/v1/quality/score` | Latest composite Data Quality score & breakdown |
 | `GET` | `/api/v1/quality/history` | Historical Data Quality logs time-series |
-| `POST` | `/api/v1/index/calculate` | Run Phase D calculations for Tier 1 and 2 |
+| `GET` | `/api/v1/pipeline/status` | Read current pipeline data counts |
+| `GET` | `/api/v1/index/horizons` | Read per-horizon index availability and aggregation status |
+| `GET` | `/api/v1/index/weights` | Read route weights and official-source eligibility |
+| `POST` | `/api/v1/index/calculate` | Run Phase D calculations; response includes national aggregation status |
 | `GET` | `/api/v1/index/route` | List all elementary route indices |
 | `GET` | `/api/v1/index/route/{route_id}` | Retrieve elementary indices for a route |
 | `GET` | `/api/v1/index/national` | List all national aggregate indices |
@@ -28,6 +31,10 @@
 | `POST` | `/api/v1/backtest/run` | Execute Phase E validation against a reference dataset |
 | `GET` | `/api/v1/backtest/results` | Paginated list of past backtest runs |
 | `GET` | `/api/v1/backtest/results/{backtest_id}` | Detailed backtest results and metrics |
+
+National weighted aggregation is unavailable unless the active database route
+weights exactly match an explicitly configured, auditable official DGCA source.
+Unverified or equal-default weights are not used to create national indices.
 
 ---
 

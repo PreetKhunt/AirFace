@@ -3,7 +3,7 @@ SIH26056 — AIRFACE Deterministic Demo Seed Script
 
 Executes the full pipeline in pure Python with database transactions:
 1. Reset database tables / run migrations cleanly
-2. Seed active routes with verified DGCA traffic volume reference weights
+2. Seed route metadata without assuming unverified traffic weights
 3. Seed scraper source metadata
 4. Ingest Historical & Synthetic fixture datasets
 5. Execute Phase C Normalization (comparable fare isolation, component consistency)
@@ -11,7 +11,7 @@ Executes the full pipeline in pure Python with database transactions:
 7. Execute Outlier Classification (Tukey IQR & 3.5x median ceiling)
 8. Compute 8-Factor Empirical Data Quality Scores
 9. Compute Tier 1 Elementary Route Indices across all 5 horizons (T+1, T+7, T+15, T+30, T+45)
-10. Compute Tier 2 National Aggregates (Young/Modified Laspeyres & Jevons) with DGCA weights
+10. Compute Tier 2 National Aggregates only when official route weights are verified
 11. Generate Cryptographic Provenance Audit Trails with SHA-256 hashes
 12. Run 30-Day Statistical Backtest Validation against reference baseline
 
@@ -43,23 +43,10 @@ from app.models.route import Route
 from app.core.enums import DataMode
 from app.scrapers.fixture_adapter import FixtureAdapter, ValidationFixtureAdapter
 from app.services.ingestion import run_ingestion
-from app.services.phase_c_pipeline import run_phase_c_normalization
+from app.services.phase_c_pipeline import DEFAULT_ROUTES, run_phase_c_normalization
 from app.services.index_engine import IndexEngine
 from app.services.backtest_engine import BacktestEngine
 from app.services.demo_reference import load_demo_reference_baseline, REFERENCE_SOURCE
-
-
-DGCA_ROUTE_WEIGHTS = [
-    ("DEL-BOM", "DEL", "BOM", "Metro-Metro", Decimal("0.2450")),
-    ("DEL-BLR", "DEL", "BLR", "Metro-Metro", Decimal("0.1820")),
-    ("BOM-BLR", "BOM", "BLR", "Metro-Metro", Decimal("0.1410")),
-    ("DEL-CCU", "DEL", "CCU", "Metro-Metro", Decimal("0.1180")),
-    ("DEL-HYD", "DEL", "HYD", "Metro-Metro", Decimal("0.0960")),
-    ("BOM-MAA", "BOM", "MAA", "Metro-Metro", Decimal("0.0820")),
-    ("DEL-PNQ", "DEL", "PNQ", "Metro-Tier2", Decimal("0.0520")),
-    ("DEL-PAT", "DEL", "PAT", "Metro-Tier2", Decimal("0.0460")),
-    ("BOM-COK", "BOM", "COK", "Metro-Tier2", Decimal("0.0380")),
-]
 
 
 def reset_database():
@@ -71,20 +58,20 @@ def reset_database():
 
 
 def seed_routes(db):
-    """Seed DGCA passenger volume weighted corridors."""
-    print("  [2/7] Seeding DGCA traffic-weighted route basket...")
-    for rid, orig, dest, reg, weight in DGCA_ROUTE_WEIGHTS:
-        route = Route(
-            route_id=rid,
-            origin_iata=orig,
-            destination_iata=dest,
-            corridor_region=reg,
-            dgca_volume_weight=weight,
-            is_active=True
-        )
-        db.merge(route)
+    """Create missing route metadata with no unverified aggregation weights."""
+    print("  [2/7] Ensuring route metadata exists without assigning traffic weights...")
+    for rid, orig, dest, reg in DEFAULT_ROUTES:
+        if db.get(Route, rid) is None:
+            db.add(Route(
+                route_id=rid,
+                origin_iata=orig,
+                destination_iata=dest,
+                corridor_region=reg,
+                dgca_volume_weight=Decimal("0"),
+                is_active=True,
+            ))
     db.commit()
-    print(f"        [OK] {len(DGCA_ROUTE_WEIGHTS)} routes seeded with DGCA reference weights.")
+    print(f"        [OK] {len(DEFAULT_ROUTES)} route definitions checked; no weights were inferred.")
 
 
 def ingest_fixtures(db):
@@ -120,7 +107,7 @@ def run_normalization_and_dq(db):
 
 def compute_indices(db):
     """Compute Tier 1 Elementary and Tier 2 National Aggregates across dates and modes."""
-    print("  [5/7] Computing Tier 1 Elementary and Tier 2 DGCA-Weighted National Indices...")
+    print("  [5/7] Computing elementary indices; national aggregates require verified route weights...")
     engine_inst = IndexEngine(db)
 
     # 1. Historical Data Mode Indices
@@ -152,7 +139,7 @@ def compute_indices(db):
         engine_inst.calculate_national_aggregate_indices(d, val_base, methodology="JEVONS", data_mode=DataMode.SYNTHETIC)
         engine_inst.calculate_national_aggregate_indices(d, val_base, methodology="YOUNG_MODIFIED_LASPEYRES", data_mode=DataMode.SYNTHETIC)
 
-    print(f"        [OK] Tier 1 Elementary Jevons & Tier 2 DGCA-Weighted National Indices computed across 5 horizons.")
+    print("        [OK] Elementary indices computed where observations were eligible.")
 
 
 def execute_backtest(db):

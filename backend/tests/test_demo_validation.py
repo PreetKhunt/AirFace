@@ -1,7 +1,7 @@
 from app.services.demo_reference import load_demo_reference_baseline, REFERENCE_SOURCE
 
 
-def test_demo_validation_pipeline_produces_full_metrics(client):
+def test_demo_validation_does_not_claim_national_metrics_without_official_weights(client):
     first_ingest = client.post("/api/v1/ingestion/fixtures/synthetic-validation")
     assert first_ingest.status_code == 200
     assert first_ingest.json()["parsed_ingested"] == 31
@@ -32,8 +32,7 @@ def test_demo_validation_pipeline_produces_full_metrics(client):
         "/api/v1/index/national?methodology=JEVONS&data_mode=SYNTHETIC"
     )
     assert national_indices.status_code == 200
-    index_dates = {row["calculation_date"] for row in national_indices.json()}
-    assert len(index_dates.intersection({str(key) for key in reference_data})) == 30
+    assert national_indices.json() == []
 
     backtest = client.post(
         "/api/v1/backtest/run",
@@ -49,13 +48,13 @@ def test_demo_validation_pipeline_produces_full_metrics(client):
 
     assert backtest.status_code == 200
     result = backtest.json()
-    assert result["status"] == "VALIDATED"
+    assert result["status"] == "INSUFFICIENT_DATA"
     assert result["data_mode"] == "SYNTHETIC"
     assert result["sample_count"] == 30
-    assert result["match_count"] == 30
-    assert result["coverage_pct"] == "100.00"
-    assert result["mape"] is not None
-    assert result["rmse"] is not None
-    assert result["pearson_r"] is not None
-    assert result["mean_bias_pct"] is not None
-    assert result["directional_accuracy"] is not None
+    assert result["match_count"] == 0
+    assert result["coverage_pct"] == "0.00"
+    assert result["mape"] is None
+    assert result["rmse"] is None
+    assert result["pearson_r"] is None
+    assert result["mean_bias_pct"] is None
+    assert result["directional_accuracy"] is None
