@@ -2,29 +2,42 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
-import { HorizonSummary, HorizonSummaryResponse, NationalAggregateIndex } from '@/types';
+import {
+  ElementaryRouteIndex,
+  HorizonSummaryResponse,
+  NationalAggregateIndex,
+  RouteWeightsResponse,
+} from '@/types';
 import { StateBoundary } from '@/components/StateBoundary';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList } from 'recharts';
-import { Clock } from 'lucide-react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Clock, Info } from 'lucide-react';
 import { clsx } from 'clsx';
 
 export default function BookingHorizonPage() {
   const [indices, setIndices] = useState<NationalAggregateIndex[]>([]);
+  const [routeIndices, setRouteIndices] = useState<ElementaryRouteIndex[]>([]);
+  const [weightStatus, setWeightStatus] = useState<RouteWeightsResponse | null>(null);
   const [horizonSummary, setHorizonSummary] = useState<HorizonSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedHorizon, setSelectedHorizon] = useState<string | null>(null);
+  const [selectedRoute, setSelectedRoute] = useState<string | null>(null);
 
   const loadData = async () => {
     try {
       setLoading(true);
       setError(null);
-      const [summary, data] = await Promise.all([
-        api.getHorizonSummary(),
-        api.getNationalIndices(),
+      const summary = await api.getHorizonSummary();
+      const mode = summary.data_mode ?? undefined;
+      const [nationalData, elementaryData, weights] = await Promise.all([
+        api.getNationalIndices(undefined, mode, 'JEVONS'),
+        api.getRouteIndices(undefined, mode),
+        api.getRouteWeights(),
       ]);
       setHorizonSummary(summary);
-      setIndices(data.filter(i => i.methodology === 'JEVONS'));
+      setIndices(nationalData.filter(index => index.methodology === 'JEVONS'));
+      setRouteIndices(elementaryData);
+      setWeightStatus(weights);
     } catch (err: any) {
       setError(err.message || 'Failed to load horizon data');
     } finally {
@@ -38,6 +51,10 @@ export default function BookingHorizonPage() {
 
   const horizons = useMemo(() => horizonSummary?.horizons ?? [], [horizonSummary]);
   const availableHorizons = useMemo(() => horizons.map(item => item.horizon), [horizons]);
+  const activeRouteIndices = useMemo(
+    () => routeIndices.filter(index => index.data_mode === horizonSummary?.data_mode),
+    [routeIndices, horizonSummary],
+  );
 
   useEffect(() => {
     if (availableHorizons.length > 0 && !selectedHorizon) {
@@ -45,29 +62,32 @@ export default function BookingHorizonPage() {
     }
   }, [availableHorizons, selectedHorizon]);
 
-  const chartData = useMemo(() => {
-    const ordered = [...horizons].reverse().filter(item => item.availability_state === 'AVAILABLE');
-    let previousValue = 0;
-    return ordered.flatMap((item: HorizonSummary) => {
-      const index = indices.filter(row => row.booking_horizon === item.horizon).pop();
-      if (!index) return [];
-      const value = parseFloat(index.index_value);
-      const row = {
-        name: item.horizon,
-        value,
-        delta: value - previousValue,
-        base: previousValue,
-        coverage: item.coverage_pct ?? 'NO DATA',
-        observations: item.observation_count,
-        routes: item.route_count,
-      };
-      previousValue = value;
-      return [row];
-    });
-  }, [horizons, indices]);
+  const availableRoutes = useMemo(
+    () => Array.from(new Set(
+      activeRouteIndices
+        .filter(index => index.booking_horizon === selectedHorizon)
+        .map(index => index.route_id),
+    )).sort(),
+    [activeRouteIndices, selectedHorizon],
+  );
 
-  const selectedSummary = horizons.find(item => item.horizon === selectedHorizon) ?? null;
-  const selectedData = chartData.find(d => d.name === selectedHorizon) ?? null;
+  useEffect(() => {
+    if (availableRoutes.length > 0 && (!selectedRoute || !availableRoutes.includes(selectedRoute))) {
+      setSelectedRoute(availableRoutes[0]);
+    }
+  }, [availableRoutes, selectedRoute]);
+
+  const selectedRouteHistory = useMemo(
+    () => activeRouteIndices
+      .filter(index => index.booking_horizon === selectedHorizon && index.route_id === selectedRoute)
+      .sort((left, right) => left.calculation_date.localeCompare(right.calculation_date)),
+    [activeRouteIndices, selectedHorizon, selectedRoute],
+  );
+  const selectedNationalHistory = indices
+    .filter(index => index.booking_horizon === selectedHorizon)
+    .sort((left, right) => left.calculation_date.localeCompare(right.calculation_date));
+  const selectedNationalIndex = selectedNationalHistory[selectedNationalHistory.length - 1];
+  const officialWeightsAvailable = weightStatus?.official_weights_available === true;
 
   return (
     <div className="min-h-[calc(100vh-5rem)] p-6 flex flex-col gap-6 max-w-[1600px] mx-auto w-full fade-in">
@@ -75,122 +95,186 @@ export default function BookingHorizonPage() {
         <div>
           <h2 className="text-xs font-semibold text-muted-silver tracking-[0.2em] uppercase mb-1">Temporal Analysis</h2>
           <h1 className="text-3xl font-bold tracking-tight text-soft-white flex items-center gap-3">
-            <Clock className="w-8 h-8 text-amber-400" /> Booking Horizon Escalation
+            <Clock className="w-8 h-8 text-amber-400" /> Booking Horizon Index Trends
           </h1>
         </div>
       </header>
 
       <StateBoundary loading={loading} error={error} onRetry={loadData}>
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          
-          {/* Timeline and Details */}
-          <div className="lg:col-span-4 flex flex-col items-center bg-card border border-border rounded-xl p-8">
-            <h3 className="text-xs font-semibold text-muted tracking-[0.2em] uppercase mb-8">Horizon Selection Timeline</h3>
-            
-            <div className="flex items-center w-full max-w-4xl relative">
-              <div className="absolute top-1/2 left-0 w-full h-[1px] bg-border -z-10" />
-              {horizons.map((item, idx) => (
-                <div key={item.horizon} className="flex-1 flex justify-center relative">
-                  <button
-                    onClick={() => setSelectedHorizon(item.horizon)}
-                    className={clsx(
-                      'flex flex-col items-center gap-2 group outline-none',
-                    )}
-                  >
-                    <div className={clsx(
-                      'w-4 h-4 rounded-full border-2 transition-all duration-300',
-                      selectedHorizon === item.horizon 
-                        ? 'bg-warning border-warning shadow-[0_0_12px_rgba(245,158,11,0.8)] scale-125' 
-                        : 'bg-background border-border group-hover:border-warning/50'
-                    )} />
-                    <span className={clsx(
-                      'text-xs font-mono transition-colors mt-2',
-                      selectedHorizon === item.horizon ? 'text-warning font-bold' : 'text-muted group-hover:text-white'
-                    )}>
-                      {item.horizon}
-                    </span>
-                    <span className="text-[9px] font-mono text-muted">{item.availability_state === 'AVAILABLE' ? 'AVAILABLE' : 'NO DATA'}</span>
-                  </button>
-                </div>
-              ))}
+        <div className="flex flex-col gap-6">
+          <section className="bg-card border border-border rounded-xl p-5 flex items-start gap-3">
+            <Info className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-xs font-semibold text-amber-400 tracking-[0.15em] uppercase">
+                National weighted index: {officialWeightsAvailable ? 'CHECKING DATA' : 'UNAVAILABLE'}
+              </h3>
+              <p className="text-sm text-muted-silver mt-2">
+                {officialWeightsAvailable
+                  ? selectedNationalIndex
+                    ? `Latest official aggregate for ${selectedHorizon}: ${selectedNationalIndex.index_value}.`
+                    : `No national aggregate is available for ${selectedHorizon}.`
+                  : weightStatus?.reason ?? horizonSummary?.national_aggregation_reason ??
+                    'No auditable official DGCA route-weight source and approved weight map are configured.'}
+              </p>
+              <p className="text-xs text-muted-silver mt-1">
+                Elementary route indices below are route-level measures, not national indices.
+              </p>
             </div>
-          </div>
+          </section>
 
-          <div className="lg:col-span-1 flex flex-col gap-4">
-            {selectedData && selectedSummary?.availability_state === 'AVAILABLE' ? (
-              <>
-                <div className="bg-card border border-border p-6 rounded-xl flex flex-col gap-1">
-                  <span className="text-[10px] uppercase tracking-widest text-muted">Index Level</span>
-                  <span className="text-4xl font-mono text-white font-bold">{selectedData.value.toFixed(2)}</span>
-                </div>
-                <div className="bg-card border border-border p-6 rounded-xl flex flex-col gap-1">
-                  <span className="text-[10px] uppercase tracking-widest text-muted">Price Escalation (vs previous horizon)</span>
-                  <span className={`text-2xl font-mono font-bold ${selectedData.delta >= 0 ? 'text-danger' : 'text-accent'}`}>
-                    {selectedData.delta > 0 ? '+' : ''}{selectedData.delta.toFixed(2)}
-                  </span>
-                </div>
-                <div className="bg-card border border-border p-6 rounded-xl flex flex-col gap-1">
-                  <span className="text-[10px] uppercase tracking-widest text-muted">Coverage</span>
-                  <span className="text-2xl font-mono text-white">{selectedData.coverage}%</span>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="bg-card border border-border p-5 rounded-xl flex flex-col gap-1">
-                    <span className="text-[10px] uppercase tracking-widest text-muted">Observations</span>
-                    <span className="text-xl font-mono text-white">{selectedData.observations}</span>
+          <section className="bg-card border border-border rounded-xl p-6">
+            <h3 className="text-xs font-semibold text-muted tracking-[0.2em] uppercase mb-5">
+              Horizon Availability — {horizonSummary?.data_mode ?? 'NO ACTIVE DATA MODE'}
+            </h3>
+            <div className="flex items-center w-full relative mb-6">
+              <div className="absolute top-1/2 left-0 w-full h-px bg-border -z-10" />
+              {horizons.map(item => {
+                const routeAvailable = item.index_observation_count > 0;
+                const nationalAvailable = item.national_availability_state === 'AVAILABLE';
+                return (
+                  <div key={item.horizon} className="flex-1 flex justify-center relative">
+                    <button
+                      onClick={() => setSelectedHorizon(item.horizon)}
+                      aria-pressed={selectedHorizon === item.horizon}
+                      className="flex flex-col items-center gap-2 group outline-none"
+                    >
+                      <span className={clsx(
+                        'w-4 h-4 rounded-full border-2 transition-all duration-300',
+                        selectedHorizon === item.horizon
+                          ? 'bg-warning border-warning shadow-[0_0_12px_rgba(245,158,11,0.8)] scale-125'
+                          : 'bg-background border-border group-hover:border-warning/50',
+                      )} />
+                      <span className={clsx(
+                        'text-xs font-mono transition-colors mt-2',
+                        selectedHorizon === item.horizon
+                          ? 'text-warning font-bold'
+                          : 'text-muted group-hover:text-white',
+                      )}>
+                        {item.horizon}
+                      </span>
+                      <span className="text-[9px] font-mono text-muted">
+                        ROUTE {routeAvailable ? 'AVAILABLE' : 'NO DATA'}
+                      </span>
+                      <span className="text-[9px] font-mono text-muted">
+                        NATIONAL {nationalAvailable ? 'AVAILABLE' : 'UNAVAILABLE'}
+                      </span>
+                    </button>
                   </div>
-                  <div className="bg-card border border-border p-5 rounded-xl flex flex-col gap-1">
-                    <span className="text-[10px] uppercase tracking-widest text-muted">Routes</span>
-                    <span className="text-xl font-mono text-white">{selectedData.routes}</span>
-                  </div>
-                </div>
-                <div className="bg-card border border-border p-5 rounded-xl flex flex-col gap-1">
-                  <span className="text-[10px] uppercase tracking-widest text-muted">Index Observations</span>
-                  <span className="text-xl font-mono text-white">{selectedSummary.index_observation_count}</span>
-                  <span className="text-[10px] text-muted">Date range: {selectedSummary.date_range.start ?? 'NO DATA'} to {selectedSummary.date_range.end ?? 'NO DATA'}</span>
-                </div>
-              </>
-            ) : (
-              <div className="h-full flex flex-col items-center justify-center border border-dashed border-border rounded-xl text-muted font-mono text-sm p-6 text-center gap-3">
-                <span className="text-warning font-bold">DATA NOT AVAILABLE</span>
-                <span>{selectedSummary?.reason ?? 'Select a horizon to view its data state.'}</span>
+                );
+              })}
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono">
+                <thead>
+                  <tr className="border-b border-border text-muted-silver">
+                    <th className="py-2 pr-4 uppercase">Horizon</th>
+                    <th className="py-2 pr-4 uppercase">Observations</th>
+                    <th className="py-2 pr-4 uppercase">Elementary Index Rows</th>
+                    <th className="py-2 pr-4 uppercase">Routes</th>
+                    <th className="py-2 uppercase">Historical Date Range</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/40">
+                  {horizons.map(item => (
+                    <tr key={item.horizon} className="text-soft-white">
+                      <td className="py-3 pr-4 font-bold">{item.horizon}</td>
+                      <td className="py-3 pr-4">{item.observation_count}</td>
+                      <td className="py-3 pr-4">{item.index_observation_count}</td>
+                      <td className="py-3 pr-4">{item.route_count}</td>
+                      <td className="py-3">
+                        {item.date_range.start ?? 'NO DATA'} – {item.date_range.end ?? 'NO DATA'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <div className="lg:col-span-1 bg-card border border-border rounded-xl p-6 flex flex-col gap-4">
+              <div>
+                <h3 className="text-xs font-semibold text-muted tracking-[0.15em] uppercase">
+                  Elementary Route Index
+                </h3>
+                <p className="text-xs text-muted-silver mt-1">
+                  {selectedHorizon} · {horizonSummary?.data_mode ?? 'NO MODE'}
+                </p>
               </div>
-            )}
-          </div>
-
-          {/* Chart */}
-          <div className="lg:col-span-3 bg-card border border-border rounded-xl p-6 flex flex-col">
-            <h3 className="text-xs font-semibold text-muted tracking-[0.2em] uppercase mb-6">Price Escalation Curve</h3>
-            <div className="flex-1 w-full h-[400px]">
-              {chartData.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center text-muted font-mono text-sm gap-3">
-                  <span className="text-warning font-bold">DATA NOT AVAILABLE</span>
-                  <span>{selectedSummary?.reason ?? 'No national index observations are available for the active dataset.'}</span>
-                </div>
+              <label className="text-[10px] uppercase tracking-widest text-muted-silver">
+                Route
+                <select
+                  aria-label="Select route"
+                  value={selectedRoute ?? ''}
+                  onChange={event => setSelectedRoute(event.target.value)}
+                  disabled={availableRoutes.length === 0}
+                  className="mt-2 w-full bg-background border border-border rounded-md px-3 py-2 text-sm text-soft-white"
+                >
+                  {availableRoutes.map(route => <option key={route} value={route}>{route}</option>)}
+                </select>
+              </label>
+              {selectedRouteHistory.length > 0 ? (
+                <>
+                  <div>
+                    <span className="text-[10px] uppercase tracking-widest text-muted">Latest route index</span>
+                    <p className="text-3xl font-mono text-white font-bold">
+                      {selectedRouteHistory[selectedRouteHistory.length - 1].index_value}
+                    </p>
+                  </div>
+                  <p className="text-xs text-muted-silver">
+                    {selectedRouteHistory.length} actual elementary records · {selectedRouteHistory[0].calculation_date}
+                    {' – '}{selectedRouteHistory[selectedRouteHistory.length - 1].calculation_date}
+                  </p>
+                </>
               ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 30, right: 0, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
-                  <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} />
-                  <YAxis domain={['auto', 'auto']} stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} />
-                  <Tooltip 
-                    cursor={{fill: '#18181b', opacity: 0.5}}
-                    contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', color: '#f8fafc' }}
-                    itemStyle={{ color: '#f59e0b', fontWeight: 600, fontFamily: 'monospace' }}
-                    labelStyle={{ color: '#94a3b8', fontSize: '12px' }}
-                    formatter={(value: any, name: any) => [value.toFixed(2), name === 'value' ? 'Total Index' : name]}
-                  />
-                  <Bar dataKey="base" stackId="a" fill="transparent" />
-                  <Bar dataKey="delta" stackId="a" radius={[4, 4, 4, 4]}>
-                    {chartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.delta > 0 ? '#f59e0b' : '#3b82f6'} fillOpacity={entry.name === selectedHorizon ? 1 : 0.6} />
-                    ))}
-                    <LabelList dataKey="value" position="top" formatter={(val: any) => val.toFixed(1)} fill="#f8fafc" fontSize={11} fontFamily="monospace" />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+                <p className="text-sm text-muted-silver">No elementary route index exists for this selection.</p>
               )}
             </div>
-          </div>
+
+            <div className="lg:col-span-3 bg-card border border-border rounded-xl p-6">
+              <h3 className="text-xs font-semibold text-muted tracking-[0.2em] uppercase mb-6">
+                {selectedRoute ? `${selectedRoute} Elementary Index History` : 'Elementary Route Index History'}
+              </h3>
+              <div className="h-[360px] w-full">
+                {selectedRouteHistory.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-muted font-mono text-sm">
+                    No route-level index data for this horizon.
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={selectedRouteHistory.map(index => ({
+                        date: index.calculation_date,
+                        value: Number(index.index_value),
+                      }))}
+                      margin={{ top: 10, right: 20, left: -10, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                      <XAxis dataKey="date" stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} />
+                      <YAxis domain={['auto', 'auto']} stroke="#94a3b8" fontSize={10} tickLine={false} axisLine={false} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#18181b', borderColor: '#27272a', borderRadius: '8px', color: '#f8fafc' }}
+                        labelStyle={{ color: '#94a3b8', fontSize: '12px' }}
+                        formatter={value => [
+                          typeof value === 'number' ? value.toFixed(2) : String(value ?? 'NO DATA'),
+                          'Elementary route index',
+                        ]}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="value"
+                        name={`${selectedRoute} route index`}
+                        stroke="#f59e0b"
+                        strokeWidth={2.5}
+                        dot={{ r: 4, fill: '#f59e0b' }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+          </section>
         </div>
       </StateBoundary>
     </div>

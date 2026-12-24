@@ -21,6 +21,8 @@ export interface HorizonSummary {
   observation_count: number;
   route_count: number;
   index_observation_count: number;
+  route_index_availability_state: 'AVAILABLE' | 'DATA_NOT_AVAILABLE';
+  national_availability_state: 'AVAILABLE' | 'DATA_NOT_AVAILABLE';
   coverage_pct: string | null;
   date_range: { start: string | null; end: string | null };
   availability_state: 'AVAILABLE' | 'DATA_NOT_AVAILABLE';
@@ -29,6 +31,8 @@ export interface HorizonSummary {
 
 export interface HorizonSummaryResponse {
   data_mode: DataMode | null;
+  national_aggregation_status: 'AVAILABLE' | 'UNAVAILABLE';
+  national_aggregation_reason: string | null;
   horizons: HorizonSummary[];
 }
 
@@ -54,6 +58,10 @@ export interface RouteWeight {
 }
 
 export interface RouteWeightsResponse {
+  status: 'AVAILABLE' | 'UNAVAILABLE';
+  official_weights_available: boolean;
+  weight_source: string | null;
+  reason: string | null;
   total_weight: number;
   routes: RouteWeight[];
 }

@@ -136,6 +136,9 @@ def test_pipeline_calculates_all_historical_horizons(client):
     horizons = summary.json()["horizons"]
     assert {item["horizon"] for item in horizons} == {"T+1", "T+7", "T+15", "T+30", "T+45"}
     assert all(item["availability_state"] == "DATA_NOT_AVAILABLE" for item in horizons)
+    assert all(item["national_availability_state"] == "DATA_NOT_AVAILABLE" for item in horizons)
+    assert all(item["route_index_availability_state"] == "AVAILABLE" for item in horizons)
+    assert all(item["index_observation_count"] > 0 for item in horizons)
     assert all("auditable official DGCA route-weight source" in item["reason"] for item in horizons)
 
     national = client.get(

@@ -225,6 +225,10 @@ def get_horizon_summary(db: Session = Depends(get_db)):
             "observation_count": observation_count,
             "route_count": route_count or 0,
             "index_observation_count": index_observation_count,
+            "route_index_availability_state": (
+                "AVAILABLE" if index_observation_count > 0 else "DATA_NOT_AVAILABLE"
+            ),
+            "national_availability_state": availability_state,
             "coverage_pct": str(latest_national.coverage_pct) if latest_national else None,
             "date_range": {
                 "start": date_bounds[0].isoformat() if date_bounds and date_bounds[0] else None,

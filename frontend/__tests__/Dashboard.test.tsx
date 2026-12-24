@@ -37,7 +37,7 @@ describe('Dashboard Component Rendering & Data Modes', () => {
 
   test('Booking Horizon renders correctly', () => {
     render(<BookingHorizonPage />);
-    expect(screen.getByText(/Booking Horizon Escalation/i)).toBeTruthy();
+    expect(screen.getByText(/Booking Horizon Index Trends/i)).toBeTruthy();
   });
 
   test('Index Analytics renders correctly', () => {
